@@ -1,0 +1,15 @@
+# Simple version — serves the build via `vite preview`. Works for the workshop
+# but vite preview is explicitly not a production server. See .Dockerfile.optimized
+# for the multi-stage / nginx production pattern.
+FROM node:20
+
+WORKDIR /app
+
+COPY . .
+
+RUN npm install
+RUN npm run build
+
+EXPOSE 80
+
+CMD ["npm", "run", "preview", "--", "--host", "0.0.0.0", "--port", "80"]

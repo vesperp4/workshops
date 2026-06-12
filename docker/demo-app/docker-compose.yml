@@ -1,0 +1,64 @@
+name: task-tracker
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tasks}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: ${POSTGRES_DB:-tasksdb}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tasks} -d ${POSTGRES_DB:-tasksdb}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    # Only on the backend net → unreachable from the web container.
+    networks:
+      - backend
+
+  api:
+    build: ./api
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER:-tasks}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      DB_NAME: ${POSTGRES_DB:-tasksdb}
+      PORT: "8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    # The api is the only service on BOTH nets — it bridges web↔db.
+    # Still no `ports:` mapping: reachable only as http://api:8080 inside
+    # the frontend network; Nginx proxies /api/* to it.
+    networks:
+      - backend
+      - frontend
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+    # Only on the frontend net → cannot talk to the db directly, even if
+    # the container were compromised.
+    networks:
+      - frontend
+
+volumes:
+  pgdata:
+
+networks:
+  # Private tier: db + api. `internal: true` means no egress to the host
+  # or the internet — the db cannot phone home even if compromised.
+  backend:
+    internal: true
+  # DMZ tier: api + web. Normal bridge network with outbound access.
+  frontend:
